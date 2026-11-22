@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- GitHub Actions CI (`.github/workflows/ci.yml`): Node 22/24 matrix running
+  `pnpm install --frozen-lockfile`, `pnpm run verify` and `pnpm exec tsc --noEmit`
+  on every push to `main` and on pull requests.
+
 ## [3.3.1] - 2026-11-22
 
 ### Added

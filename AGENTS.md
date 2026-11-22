@@ -3,8 +3,10 @@
 TypeScript library (**`anime4k-webgpu-async`**) implementing real-time Anime4K upscaling,
 denoising and deblurring as WebGPU compute pipelines. v3 is **ESM-only** (`"type": "module"`):
 it ships a per-module ESM graph at `dist/**` plus type declarations — no UMD, no CJS, no CDN
-global. There is **no test suite and no CI** — verify with build + `verify` (and the browser demo
-for rendering changes; there is no headless GPU path).
+global. There is **no unit test suite** — verification is the `check:*` harnesses via
+`pnpm run verify` plus `pnpm exec tsc --noEmit`, run locally and in CI
+(`.github/workflows/ci.yml`, Node 22/24 matrix on every push/PR). Rendering changes still need
+the browser demo; there is no headless GPU path.
 
 ## Commands
 
