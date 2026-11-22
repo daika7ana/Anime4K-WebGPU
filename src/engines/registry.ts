@@ -22,13 +22,34 @@ export function createBackendRegistry(): BackendRegistry {
     });
   };
 
+  const unindexDescriptors = (backend: AlgorithmBackend): void => {
+    backend.listEffects().forEach((descriptor) => {
+      // another backend may have indexed a colliding id later; keep that entry
+      if (descriptorsById.get(descriptor.id) === descriptor) {
+        descriptorsById.delete(descriptor.id);
+      }
+      const backendKey = `${descriptor.backendId}:${descriptor.key}`;
+      if (descriptorsByBackendKey.get(backendKey) === descriptor) {
+        descriptorsByBackendKey.delete(backendKey);
+      }
+    });
+  };
+
   return {
     register(backend, opts) {
+      // purge the previous registration's descriptors before re-indexing
+      const previous = backends.get(backend.backendId);
+      if (previous) {
+        unindexDescriptors(previous);
+      }
       backends.set(backend.backendId, backend);
       // A re-registered backend must be reloaded, not served from the old promise.
       asyncCache.delete(backend.backendId);
       if (opts?.lazy) {
         lazyLoaders.set(backend.backendId, opts.lazy);
+      } else {
+        // an eager re-registration must not be overwritten by the old loader
+        lazyLoaders.delete(backend.backendId);
       }
       indexDescriptors(backend);
     },
@@ -52,13 +73,26 @@ export function createBackendRegistry(): BackendRegistry {
 
       const pending = loader()
         .then((resolved) => {
+          // A register() call since this load started takes precedence; do
+          // not let a stale in-flight loader overwrite the fresh backend.
+          if (lazyLoaders.get(backendId) !== loader) {
+            return resolved;
+          }
+          // purge the placeholder's descriptors before indexing the real backend
+          const previous = backends.get(backendId);
+          if (previous) {
+            unindexDescriptors(previous);
+          }
           backends.set(backendId, resolved);
           indexDescriptors(resolved);
           return resolved;
         })
         .catch((error: unknown) => {
-          // Never memoize a failure: one bad import would poison the cache for good.
-          asyncCache.delete(backendId);
+          // Never memoize a failure: one bad import would poison the cache for
+          // good. Only drop this load's own entry, not a newer registration's.
+          if (asyncCache.get(backendId) === pending) {
+            asyncCache.delete(backendId);
+          }
           throw error;
         });
       asyncCache.set(backendId, pending);

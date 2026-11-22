@@ -58,19 +58,29 @@ export class PipelineChain implements Anime4KPipeline {
     if (pipeline == null) return null;
     this.pipelines.push(pipeline);
     this.currentTexture = pipeline.getOutputTexture();
+    if (this.resolvedDeferred && this.resolvedDeferredTail !== this.currentTexture) {
+      // The materialized epilogue was built against an earlier tail; release
+      // it here or resolveDeferred() would silently drop its nodes.
+      this.dropResolvedDeferred();
+    }
     if (typeof pipeline.getDeferredPipeline === 'function') {
       const defer = pipeline.getDeferredPipeline.bind(pipeline);
       this.deferredFactories.push((tail) => defer(tail));
       // A new factory may change the epilogue even when the tail reference is
       // unchanged (e.g. two consecutive pass-through stages), so drop the memo.
-      // The old epilogue nodes own full-resolution textures; release them.
       if (this.resolvedDeferred) {
-        for (const node of this.resolvedDeferred) node.dispose?.();
+        this.dropResolvedDeferred();
       }
-      this.resolvedDeferred = null;
-      this.resolvedDeferredTail = null;
     }
     return pipeline;
+  }
+
+  /** Release the materialized epilogue nodes and forget the memo. */
+  private dropResolvedDeferred(): void {
+    // The old epilogue nodes own full-resolution textures; release them.
+    for (const node of this.resolvedDeferred ?? []) node.dispose?.();
+    this.resolvedDeferred = null;
+    this.resolvedDeferredTail = null;
   }
 
   /**
@@ -149,5 +159,10 @@ export class PipelineChain implements Anime4KPipeline {
       ? [...this.pipelines, ...this.resolvedDeferred]
       : this.pipelines;
     for (const node of nodes) node.dispose?.();
+    // Forget the memo and the factories so later reads cannot rebuild the
+    // epilogue over destroyed textures; post-dispose use is unsupported.
+    this.resolvedDeferred = null;
+    this.resolvedDeferredTail = null;
+    this.deferredFactories.length = 0;
   }
 }

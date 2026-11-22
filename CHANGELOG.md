@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [3.3.1] - 2026-11-22
+
+### Added
+
+- `check:seams` harness (registry re-registration + deferred-epilogue lifecycle), chained into `verify`.
+
+### Fixed
+
+- `render()`: calling it again on the same video now releases the previous loop's device, frame texture and pipelines immediately (previously they lingered until an abort or garbage collection; the canvas is not updated until the new loop's first frame). A failing `pipelineBuilder` still rejects `render()` but no longer leaks the device, frame texture and listeners; a loop torn down from under a running builder by a superseding call or an abort resolves silently instead of rejecting with a spurious device-destroyed error.
+- Backend registry: an eager re-registration now drops any previous lazy loader and cannot be overwritten by a stale in-flight load, and it purges the previous registration's (or lazy placeholder's) descriptors from the id/backend-key index. A failed load only evicts its own cache entry. `listEffects()` must return stable descriptor objects (documented on the interface).
+- `PipelineChain`: appending a node after the deferred epilogue was materialized (e.g. after `pass()` or `updateParam()`) now disposes the stale epilogue nodes instead of silently abandoning their textures; pass-through appends keep the memo. `dispose()` forgets the memo and the deferred factories, so later `getOutputTexture()`/`getExecutionOrder()` can neither hand back nor rebuild destroyed epilogue nodes (post-dispose use of a chain was and remains unsupported).
+- The Anime4K backend passes the source (not the current tail) dimensions as `nativeDimensions` when compiling an effect (unused by the shipped effects; fixes the value for future consumers).
+- `render()` observes the async render pipeline creation promise, so a teardown before the first frame can no longer surface an unhandled rejection.
+
 ## [3.3.0] - 2026-10-31
 
 ### Added

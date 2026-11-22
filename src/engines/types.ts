@@ -140,6 +140,10 @@ export interface AlgorithmBackend {
   readonly backendId: string;
   readonly displayName: string;
   readonly capabilities?: EngineCapabilities;
+  /**
+   * Must return stable descriptor objects across calls; the registry keys its
+   * index (and the re-registration purge) by descriptor identity.
+   */
   listEffects(): readonly EffectDescriptor[];
   resolvePreset?(modeId: string, tier: PerformanceTier): readonly EffectReference[];
   /**

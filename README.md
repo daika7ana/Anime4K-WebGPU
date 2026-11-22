@@ -91,7 +91,8 @@ drop everything you don't import. To get the most out of it:
 - **Let `createAnime4kBackend` split chunks.** Its per-effect dynamic imports produce one chunk
   per effect; prewarm a hot effect with `loadAnime4kConstructor(key)`.
 
-Approximate Rollup output (minified, tree-shaken):
+Approximate output a consumer bundler keeps (measured with Rollup, minified + tree-shaken; the
+library build itself is unminified):
 
 | Entry | Size |
 | --- | --- |
@@ -137,11 +138,15 @@ await render({ video, canvas, pipelineBuilder, signal: controller.signal });
 controller.abort();
 ```
 
-`render()` requests the adapter's maximum `maxTextureDimension2D` and throws a named error if a
-pipeline allocates a texture beyond it (`GANx4UUL` at 4x is the common case). A frame that throws is
-skipped and rendering continues; three consecutive failures stop the loop, as do `device.lost` and a
-change of the video's intrinsic size (call `render()` again with the new size). Without a signal the
-loop runs until the video element is garbage-collected, so long-lived pages should pass one.
+`render()` requests the adapter's maximum `maxTextureDimension2D` and throws an error naming the
+pipeline if it allocates a texture beyond it (`GANx4UUL` at 4x is the common case). A frame that
+throws is skipped and rendering continues; three consecutive failures stop the loop, as do
+`device.lost` (except a deliberate `destroy()`) and a change of the video's intrinsic size (call
+`render()` again with the new size — that also releases the previous loop's GPU resources; the
+canvas is not updated until the new loop's first frame). A `pipelineBuilder` that throws rejects
+`render()` unless the loop was superseded or aborted. At most two frames are kept in flight; a slow GPU drops frames rather than stalling.
+An already-aborted `signal` makes `render()` a no-op. Without a signal the loop runs until the
+video element is garbage-collected, so long-lived pages should pass one.
 
 See [`examples/react-renderer.tsx`](./examples/react-renderer.tsx) for a React example that
 builds a preset through the engine composer (`ComposedPipeline.fromPreset`).
@@ -245,9 +250,10 @@ await ComposedPipeline.fromEffects({
 });
 ```
 
-Backends expose `resolvePreset` and `resolvePresetPlan` to turn a preset into executable
-`PresetNode`s. A `PresetNode` is either an effect node — optionally carrying
-`when: 'upscale-x2-if-needed'` — or `{ kind: 'auto-downscale' }`. `tier` is accepted by
+Backends may expose `resolvePreset` and `resolvePresetPlan` (the Anime4K backend provides both;
+`fromPreset` falls back from plan to refs) to turn a preset into executable `PresetNode`s. A
+`PresetNode` is either an effect node — optionally carrying `when: 'upscale-x2-if-needed'` — or
+`{ kind: 'auto-downscale' }`. `tier` is accepted by
 `fromPreset` but currently has no effect for Anime4K: there is one pipeline per effect and no
 tier-parameterized weights.
 

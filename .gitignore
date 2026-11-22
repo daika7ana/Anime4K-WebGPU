@@ -54,7 +54,3 @@ Thumbs.db
 
 # Coverage directory used by tools like Istanbul
 coverage/
-
-# Testing
-*.test.ts
-*.spec.ts

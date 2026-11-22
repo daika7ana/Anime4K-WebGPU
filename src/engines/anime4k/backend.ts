@@ -48,7 +48,9 @@ export function createAnime4kBackend(): AlgorithmBackend {
       const pipeline = new Ctor({
         device: ctx.device,
         inputTexture: ctx.inputTexture,
-        nativeDimensions: ctx.currentDimensions,
+        // source, not current (tail) dims: "native" means the input frame size
+        // the way AutoDownscale-style heuristics interpret it
+        nativeDimensions: ctx.sourceDimensions,
         targetDimensions: ctx.targetDimensions,
       });
 

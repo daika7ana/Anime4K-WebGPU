@@ -16,9 +16,9 @@ export class CNNx2M implements Anime4KPipeline {
   pipelines: Anime4KPipeline[] = [];
 
   /**
-   * Creates an instance of CNNSoftVL.
+   * Creates an instance of CNNx2M.
    *
-   * @param {Object} options - The options for the CNNSoftVL pipeline.
+   * @param {Object} options - The options for the CNNx2M pipeline.
    * @param {GPUDevice} options.device - The GPU device to use for
    * creating textures and shader modules.
    * @param {GPUTexture} options.inputTexture - The input texture for the pipeline.
@@ -50,6 +50,9 @@ export class CNNx2M implements Anime4KPipeline {
     this.fillOutputTextures(outputTextures, 0, 7);
     this.pushPipeline(device, outputTextures, shaders[shaders.length - 1], 'conv2d_last_tf');
     outputTextures.length = 0;
+    // The M network predicts one luma residual map: binding it to all three
+    // DepthToSpace inputs makes R=G=B=residual (grayscale) before Overlay.
+    // Do not "fix" this into three distinct last-layer nodes.
     outputTextures.push(this.getOutputTexture());
     outputTextures.push(this.getOutputTexture());
     outputTextures.push(this.getOutputTexture());

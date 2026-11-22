@@ -21,7 +21,7 @@ fn computeMain(@builtin(global_invocation_id) pixel: vec3u) {
     let c0: f32 = colorAt(tex_0, loc.x, loc.y)[channel];
     let c1: f32 = colorAt(tex_1, loc.x, loc.y)[channel];
     let c2: f32 = colorAt(tex_2, loc.x, loc.y)[channel];
-    let c3: f32 = c2; // unclear why
+    let c3: f32 = c2; // alpha mirrors blue (upstream convention; CNNx2M binds one luma map to all three inputs)
 
     textureStore(tex_out, pixel.xy, vec4f(c0, c1, c2, c3));
 }

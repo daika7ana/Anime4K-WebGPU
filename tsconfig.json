@@ -11,7 +11,7 @@
     "esModuleInterop": true,
     "useDefineForClassFields": false,
     "sourceMap": false,
-    "types": ["@webgpu/types", "node"],
+    "types": ["@webgpu/types"],
     "lib": ["ESNext", "DOM"],
     "skipLibCheck": true
   },

@@ -1,5 +1,5 @@
 /**
- * Engine backend seam (C1a Phase 0).
+ * Engine backend seam.
  *
  * NOTE: `Dimensions` is intentionally NOT re-exported here — it already comes
  * from `./pipelines` (via `pipelines/interfaces`) and a second star-export of a

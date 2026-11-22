@@ -24,7 +24,9 @@ export interface RendererOptions {
 // A single bad frame must not end the session; a pipeline that keeps failing does.
 const MAX_CONSECUTIVE_FRAME_ERRORS = 3;
 
-const renderLoops = new WeakMap<HTMLVideoElement, { cancelled: boolean }>();
+// teardown is attached once the loop's resources exist; a superseding render()
+// calls it so the old device and textures are released instead of waiting for GC.
+const renderLoops = new WeakMap<HTMLVideoElement, { cancelled: boolean; teardown?: () => void }>();
 
 /**
  * Renders a video using a custom pipeline.
@@ -53,13 +55,17 @@ export async function render(options: RendererOptions): Promise<void> {
     return;
   }
 
-  // Cancel any render loop previously started for this video, then register a
-  // fresh token for the loop this call is about to create.
+  // Cancel any render loop previously started for this video and release its
+  // resources, then register a fresh token for the loop this call is about to
+  // create.
   const previousLoop = renderLoops.get(video);
   if (previousLoop) {
     previousLoop.cancelled = true;
+    // undefined until the previous loop allocated its device; its earlier
+    // cancel points destroy their own resources.
+    previousLoop.teardown?.();
   }
-  const loopToken = { cancelled: false };
+  const loopToken: { cancelled: boolean; teardown?: () => void } = { cancelled: false };
   renderLoops.set(video, loopToken);
 
   const releaseLoop = () => {
@@ -202,6 +208,9 @@ export async function render(options: RendererOptions): Promise<void> {
     video.removeEventListener('loadedmetadata', handleLoadedMetadata);
     releaseLoop();
   }
+  // expose teardown on the token so a superseding render() can release this
+  // loop's resources immediately
+  loopToken.teardown = teardown;
 
   signal?.addEventListener('abort', teardown, { once: true });
   video.addEventListener('loadedmetadata', handleLoadedMetadata);
@@ -216,7 +225,22 @@ export async function render(options: RendererOptions): Promise<void> {
     console.error(`WebGPU device lost: ${info.message}`);
   });
 
-  const built = await pipelineBuilder(device, frameTexture);
+  let built: Anime4KPipeline | Anime4KPipeline[];
+  try {
+    built = await pipelineBuilder(device, frameTexture);
+  } catch (error) {
+    // The builder failing must not leak the device, frame texture and
+    // listeners this loop created. A superseding render() may have torn down
+    // this loop's device mid-build; that is not an error the caller of THIS
+    // render() should see. Capture the state first: teardown() cancels the
+    // token itself.
+    const superseded = loopToken.cancelled || signal?.aborted;
+    teardown();
+    if (superseded) {
+      return;
+    }
+    throw error;
+  }
   pipelines = Array.isArray(built) ? built : [built];
   if (loopToken.cancelled || signal?.aborted) {
     // the abort may have fired while the builder was running, i.e. before
@@ -299,6 +323,10 @@ export async function render(options: RendererOptions): Promise<void> {
       topology: 'triangle-list',
     },
   });
+  // If teardown lands before the first frame, nothing ever awaits this
+  // promise; observe it here so a creation failure is not an unhandled
+  // rejection. frame() still surfaces it when rendering.
+  void renderPipeline.catch(() => {});
 
   const sampler = device.createSampler({
     magFilter: 'linear',

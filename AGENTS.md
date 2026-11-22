@@ -9,9 +9,9 @@ for rendering changes; there is no headless GPU path).
 ## Commands
 
 ```bash
-pnpm install                      # pnpm 11 (packageManager); pnpm-lock.yaml, no package-lock.json
+pnpm install                      # pnpm (packageManager); pnpm-lock.yaml, no package-lock.json
 pnpm run build                    # vite build (Vite 8 + Rolldown, config: vite.config.ts)
-pnpm run verify                   # build + check:preset-parity + check:packaging + lint + format:check
+pnpm run verify                   # build + check:preset-parity + check:packaging + check:seams + lint + format:check
 pnpm run dev                      # nodemon: rebuild on src/**/*.{ts,js,wgsl} change
 pnpm run lint                     # eslint . (flat config: eslint.config.mjs)
 pnpm run format                   # prettier --write . (Prettier owns formatting)
@@ -19,9 +19,10 @@ pnpm run format:check             # prettier --check . (also runs inside verify)
 pnpm exec tsc --noEmit            # type-check src/ under TypeScript 6
 pnpm run check:preset-parity      # legacy ModeA..ModeCA vs ComposedPipeline.fromPreset parity
 pnpm run check:packaging          # exports self-ref + packaging + WGSL/dist integrity
+pnpm run check:seams              # registry re-registration + PipelineChain epilogue lifecycle
 ```
 
-- Package manager is **pnpm 11** (`packageManager`; `pnpm-lock.yaml` is the only lockfile).
+- Package manager is **pnpm** (see `packageManager`; `pnpm-lock.yaml` is the only lockfile).
   The old `package-lock.json` was removed and is gitignored — **do not run `npm` commands in
   this repo**. pnpm settings (e.g. `allowBuilds` for the `unrs-resolver` postinstall) live in
   `pnpm-workspace.yaml`.
@@ -35,20 +36,22 @@ pnpm run check:packaging          # exports self-ref + packaging + WGSL/dist int
   prepends `/// <reference types="@webgpu/types" />` to the four public entry declarations
   (`dist/index.d.ts`, `dist/engines/index.d.ts`, `dist/engines/anime4k/index.d.ts`,
   `dist/engines/anime4k/catalog.d.ts`).
-  Build requires Node `^20.19.0 || >=22.12.0`. **`dist/` is gitignored build output — never edit
-  or commit it**; `main`/`types` point there, so it only exists after a build.
-- `verify` chains build, `check:preset-parity`, `check:packaging`, `lint` and `format:check` — it
-  does **not** run `tsc`, so run `pnpm exec tsc --noEmit` too for a real type-check. Both
-  `check:*` scripts `import()` the built `dist/**` graph, so **build first**. Re-run
-  `check:preset-parity` after touching presets, the composer, or auto up/downscale logic
+  Build requires Node `^20.19.0 || >=22.12.0` (Vite 8's requirement; not declared in
+  `package.json`). **`dist/` is gitignored build output — never edit or commit it**;
+  `main`/`types` point there, so it only exists after a build.
+- `verify` chains build, `check:preset-parity`, `check:packaging`, `check:seams`, `lint` and
+  `format:check` — it does **not** run `tsc`, so run `pnpm exec tsc --noEmit` too for a real
+  type-check. All `check:*` scripts `import()` the built `dist/**` graph, so **build first**.
+  Re-run `check:preset-parity` after touching presets, the composer, or auto up/downscale logic
   (it compares construction traces, execution order, output dims and pass/dispatch traces across
   a ratio matrix). Re-run `check:packaging` after shader, `exports`, or entry-point changes (it
   asserts `exports` self-reference, `sideEffects`/no nested `dist/package.json`, catalog effects
   compiling through the lazy loaders, WGSL↔dist shader parity, `.js`-suffixed specifiers, and no
-  `__awaiter` in `dist`).
-- `scripts/` now contains only the parity/packaging harnesses (`check-preset-parity.cjs`,
-  `check-packaging.cjs`), written as `.cjs` because the package is `"type": "module"`. Both
-  `scripts/` and `vite.config.ts` are ESLint-ignored.
+  `__awaiter` in `dist`). Re-run `check:seams` after touching the backend registry or
+  `PipelineChain`'s deferred-epilogue handling.
+- `scripts/` contains the parity/packaging/seams harnesses (`check-preset-parity.cjs`,
+  `check-packaging.cjs`, `check-seams.cjs`), written as `.cjs` because the package is
+  `"type": "module"`. Both `scripts/` and `vite.config.ts` are ESLint-ignored.
 - `examples/` is excluded from `tsconfig.json` and the flat-config `ignores`; `scripts/` and
   `vite.config.ts` are ignored the same way. All of these are **not** type-checked or linted —
   don't rely on build/lint to catch issues there.
@@ -101,7 +104,9 @@ pnpm run check:packaging          # exports self-ref + packaging + WGSL/dist int
   is inherited from `PipelineChain`: it forwards to every child, skips a child that throws
   `UnsupportedParamError` (it does not own the param), and rethrows any other error.
 - `dispose()` is optional on `Anime4KPipeline`: a node destroys the textures it allocated and never
-  its input. `PipelineChain.dispose()` cascades; `render()` calls it when its `AbortSignal` aborts.
+  its input. `PipelineChain.dispose()` cascades; `render()` calls it on abort, on a superseding
+  `render()`, on a video dimension change, on `device.lost`, after three consecutive frame
+  errors, and when the `pipelineBuilder` throws.
 - Two-stage effects use the optional `getDeferredPipeline` capability (`src/pipelines/interfaces.ts`):
   `PipelineChain.append()` registers it and runs the returned node once **after the last node**,
   threading the chain tail; `getExecutionOrder()` appends it last. `ClampHighlights` is the
@@ -137,6 +142,6 @@ pnpm run check:packaging          # exports self-ref + packaging + WGSL/dist int
   (the v2 UMD global `anime4k-webgpu` was removed in 3.0.0). Public API changes require syncing
   `README.md` and `CHANGELOG.md` (Keep-a-Changelog + SemVer).
 - `render()` (`src/renderer/index.ts`) waits for `loadeddata`, guards against re-entry on the
-  same `<video>`, and needs a WebGPU-capable browser. `inputTexture` usage depends on the
-  pipeline: render-based helpers need `RENDER_ATTACHMENT`, compute-based only `STORAGE_BINDING`
-  (see README table).
+  same `<video>`, and needs a WebGPU-capable browser. Pipelines only sample `inputTexture`
+  through bind groups, so `TEXTURE_BINDING` alone is required (see README);
+  `RENDER_ATTACHMENT`/`STORAGE_BINDING` apply to *output* textures.
